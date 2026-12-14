@@ -1,0 +1,62 @@
+fre-bps-ui-test/
+
+playwright.config.ts -> Single Playwright configuration entry point
+tsconfig.json -> Typescript compiler configuration
+package.json - Script, dependencies, engine requirements
+Claud.md -> Project guidance/documentation for AI coding
+
+config/
+environment-properties.ts -> Single source of truth for all env config
+                             Derives all URLs from one env variable : TESTENV
+
+src/                      -> All reusable framework code ( not tests)
+ pages
+  pageLibrary.json -> Page Object model - All locators centralised here
+
+ support/
+  action.ts       -> Action class: all UI interactions ( click , fill, navigate, API)
+  check.ts        -> Check class: all assertions and validations
+  fixtures.ts     -> Playwright custom fixtures - DI for tests
+  utility/
+   customerFactory.ts  -> Factory pattern - creates customers by identifier string
+   customerActions.ts -> Low-level API calls: register, login, setPin, OTP
+   apiActions.ts      -> HTTP layer: GET/POST/PATCH/PUT with mTLS certificates
+   apiEndpoints.json  -> centralised API endpoint registry
+   apiPayloads.ts     -> Request Payload builders
+   global-setup.ts    -> Playwright globalSetup: DCR registration, certificates
+   jwtHelper.ts       -> JWT token signing for Open Banking flows
+   loginHubSTUtilty.ts -> ST login/hub navigation reusable steps
+   sitUtility.ts       -> SIT login/navigation reusable steps
+   fetchTestData.ts    -> Data fetching utilities
+   hubHelper.ts        -> Hub-specific helper functions
+   applyUtility.ts     ->Apply domain helper functions
+   obDataRegistration.ts -> Open Banking DCR and consent registration
+   otpUpdate.ts          -> OTP DB-level update utility
+   otpUpdateAPI.ts       -> OTP API level update utility
+
+ testData/
+  hubBpSt.ts -> Static test data for Hub domain
+  sitData.ts -> SIT env test data
+  obconsentcreation_bpsSt.csv - CSV data for OB consent creation 
+
+ utils/
+  helper.ts -> Generic utilities ( delay function )
+  compareImages.ts  -> pixel level image comparison
+
+ tests/              -> All test specs - domain driven organisation
+
+ scripts/             -> Node.js operational scripts
+  rerun-failed-tests.sh  -> Main rerun shell Script
+  validate-rerun.js      -> Validates rerun request against Report Portal
+  compute-rerun-stats.js -> Computes rerun statistics
+  preserve-passed-tests.js -> preserves originally passed test statuses
+  update-rerun-results.js  -> Orchestrates post-rerun RP updates
+  patch-rp-agent.js        -> patches RP agent cross-platform
+
+
+ cacerts/                -> mTLS certificates for API authentication
+ codefresh/              -> CI/CD pipeline config ( Codefresh + Github Actions)
+  job.yaml          
+  variables/             -> Per-env variable files for CI
+
+

@@ -1,0 +1,189 @@
+1.What is Playwright and how does it differ from Selenium and Cypress?
+
+1.Playwright is a browser auotomation library from Microsoft which supports Chrome, Firefox and Webkit from a Single API.
+Key differences
+vs Selenium
+
+Playwright uses CDP for chrome and firefox, and its own protocol for Webkit. Selenium uses WebDriver (Http based).
+Playwright Autowaits for elements to be actionable ; Selenium requires explicit waits or risks flaky tests.
+Playwright runs in process with the browser engine; Selenium communicates via network HTTP to WebDriver - Playwright is faster and more reliable.
+Playwright has a built in test runner (@playwright/test) with fixtures, parallelism, and reporting; Selenium is a library you compose your own stack.
+Playwright supports network interception natively. Selenium does not.
+Playwright has built-in API testing (API Request Context) Selenium does not.
+
+vs Cypress
+- Cypress only chromium based browsers (+Firefox beta). Playwright supports Chromium, Firefox and Webkit ( Safari engine) - critical for cross browser testing in banking.
+-Cypress runs inside the browser Javascript engine - it shares the same event loop. Playwright runs outside the browser - more powerful but requires async/await.
+-Playwright supports multiple tabs, multiple origins, iframes, file downloads natively. Cypress has limitations on cross-origin testing.
+-Playwright supports parallelism at the file and test level. Cypress parallelism requires paid cloud services.
+-Playwright has tracing, screenshots and videos out of the box.
+
+Why this repo?
+We chose playwright because 
+1.we need Webkit testing for safari users
+2.we need multi-tab support for OB redirect flows
+3.we need native API testing for backend setup
+4.mTLS certificate support in request Context
+
+2.Explain Playwright's auto waiting mechanism. What exactly does it wait for?
+
+What makes Playwright reliable and why it reduces flakiness compared to selenium.
+
+When you call page.click(selector), Playwright performs a series of "actionability checks" before executing the action.
+It waits until
+
+1.Attached - element exists in the DOM.
+2.Visible - element is not hidden ( no display:none, visibility:hidden, opacity:0 or zero dimension)
+3.Stable - element is not animating (no CSS transitioning happening)
+4.Enabled - element is not disabled ( no disabled attribute on input/button)
+5.Editable - for fill() calls, element is not readonly
+6.Receives_events - element is not covered by another element ( pointer events not blocked by overlays)
+
+for page.fill() it also checks that the element is an input/textarea/contenteditable
+
+for locator.waitFor(), you can specify a state:
+'attached' - in DOM but not necessarily Visible
+'detached' - removed from DOM
+'visible' - visible and not hidden
+'hidden' - hidden or removed
+
+Playwright retries the selector resolution + actionability checks upto the default timeout of 30s before failing.
+This is why you dont need any explicit waits in most cases
+
+Important Nuance : Auto-wait applies to LOCATOR-based actions ( locator.click(), locator.fill()).
+It does not apply to 
+
+-page.$()/page.$$() - returns null if immediately not found
+-page.evaluate() - runs immediately
+-Your own custom asertions on non-locator values
+
+This Repo - 
+Despite auto-waiting , this codebase adds explicit waitForSelector() and genericWaitFor() calls. This is intentional
+banking UIs have deferred Javascript rendering where elements appear in the DOM before they are truly interactive.
+
+state:'enabled' ensure the element is not just visible but also clickable - important for OTP input fields taht are conditionally enabled after a timer.
+
+3.What is Locator API and how does it differ from page.$()/Element Handle?
+
+Locator represents a way to find elements. - it is Lazy, retrying and Re-evaluated on every action.
+It does not hold a reference to a specific DOM node.
+
+ElementHandle (from page.$ / page.$$) is an immediate reference to a specific DOM node at the moment it was found.
+It does not retry.
+
+Key differences
+
+Locator:
+
+const btn =  page.locator('[data-testid="submit"]');
+await btn.click(); // - re-queries the DOM at click time, retries if missing
+await btn.click(); // - queries again - gets the fresh DOM node
+//If the page re-renders (React update), Locator finds the new node.
+
+ElementHandle:
+
+const btn = await page.$('[data-testid="submit"]');
+await btn.click(); // uses the stale reference from query time
+//If React re-renders the component, this ElementHandle is STALE -> error
+
+Locator supports filtering:
+page.locator('li').filter({hasText: 'Edit'})
+page.locator('tr').filter({has : page.locator('td.status', {hasText : 'Active'}) });
+
+Locator supports Chaining
+
+page.locator('.modal').locator('[data-testid="confirm"]')
+
+When to use ElementHandle:
+
+- Iterating over a snapshot of elements and you want the static list.
+- Passing to page.evaluate() for DOM operations
+- Legacy code compatibility
+
+Red flags
+
+- Uses page.$ and page.$$ throughout their test code
+
+
+SECTION - 2 : FIXTURE SYSTEM
+
+4.Explain Playwright Fixtures - what are they, how they work and why would you use them over beforeEach?
+
+Framework design entirely depends on Fixtures understanding deeply.
+
+Fixtures are Playwright's Dependency injection system. They define values or setup/teardown logic that tests can declare as dependencies.
+Playwright resolves dependency graph and provides them to test automatically.
+
+Dependency Injection (DI) means a framework creates and provides the objects a test needs, instead of the test constructing or retrieving them manually.
+
+
+
+How they work?
+//Define a fixture?
+
+export const test = base.extend<{}>({}); - syntax
+
+export const test = base.extend<{myFixture : string}>({
+    //myFixture is an async arrow function
+    myFixture: async ({}, use)=>{
+        const value = await setupSomething(); //setup
+        await use(value); // provide to test
+        await cleanup();
+
+    }
+});
+
+//Use it in a test
+test('my test', async({myFixture})=>{
+    //myFixture already set up
+});
+
+FIXTURE SCOPES
+ - 'test' scope (default); Created for  EACH test
+ - 'worker' scope: Created ONCE per worker process, shared across all tests in that worker.
+    Use for expensive setup (DB connections, auth tokens)
+- 'playwright' scope: User for very global setup
+
+FIXTURE COMPOSITION:
+
+fixtures can depend on other fixtures:
+
+//This fixture depends on the action and check fixtures. 
+Playwright initializes those dependencies first and then creates navigateToSTloginPage.
+Playwright auto resolves : action needs page and check needs page
+page is a built-in fixture - all resolved in correct order
+
+navigateToSTloginPage: async({ action , check }, use)=>{
+    await use(()=>navigateToLoginPage(action, check));
+}
+
+{ action, check } — request the required fixtures.
+use — tells Playwright which value to provide to the test.
+() => navigateToLoginPage(action, check) — returns a function, not the result of navigation.
+The login navigation runs only when the test invokes the fixture:
+
+
+test('login', async({navigateToSTloginPage})=>{
+    await navigateToSTloginPage();
+});
+
+One subtlety: if Playwright detects that a fixture was declared but not used by the test, 
+it does not need to initialize it.
+ The arrow function also allows navigation to be controlled by the test while still making action and check dependencies available.
+
+The fixture can be cleaned up after await use(...) resumes:
+
+navigateToSTloginPage: async ({ action, check }, use) => {
+  await use(() => navigateToLoginPage(action, check));
+
+  // Teardown code runs here after the test finishes.
+};
+
+Why better than ForEach?
+
+1.Composability - fixtures compose. beforeEach is file scoped and cannot share setup across multiple describe blocks cleanly.
+2.Selective - test declare only what they need. A test that doesnt need customer setup doesnt pay for it. All beforeEach tests pay regardless.
+3.Auto-TearDown - the code after use() always runs, even if the test fails. beforeEach cleanup requires afterEach and risks skipping on error
+4.Tree shaking - Playwright only runs fixture setup code for fixtures that are actually requested by the test
+5.Worker scope - You can amortize expensive setup ( like DB connections) across multiple tests in a worker. beforeEach always runs per-test
+6.TYPING - fixtures are strongly typed. The test function's destructured parameters get full Typescript inference 
