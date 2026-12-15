@@ -7,6 +7,26 @@ type PracticeFixtures = {
     check : Check;
     navigateToSTLoginPage : ()=> Promise<void>;
     navigateToPublicPage: ()=> Promise<void>;
+    newCustomerWithPin: Customer;
+    customerSetup: (
+        identifier: string,
+        options: { withPin: boolean },
+    ) => Promise<Customer>;
+};
+
+type Customer = {
+    crn: string;
+    password: string;
+};
+
+const createCustomer = async (
+    identifier: string,
+    options: { withPin: boolean },
+): Promise<Customer> => {
+    return {
+        crn: `${identifier}-${options.withPin ? 'PIN' : 'NO-PIN'}`,
+        password: `password-${identifier}`,
+    };
 };
 
 /**
@@ -37,6 +57,26 @@ export const test = base.extend<PracticeFixtures>({
         await use(async ()=>{
         await page.setContent('<h1>Public Policy</h1>');      
       });
+    },
+
+    // Value fixture: create one customer while Playwright initializes the fixture.
+    newCustomerWithPin: async ({}, use) => {
+        console.log('Value fixture setup');
+        const customer = await createCustomer('9-digit-customer', { withPin: true });
+        await use({
+            crn: customer.crn,
+            password: customer.password,
+        });
+        console.log('Value fixture teardown');
+    },
+
+    // Function fixture: expose a factory; the test creates customers when it calls it.
+    customerSetup: async ({}, use) => {
+        console.log('Function fixture setup');
+        await use((identifier, options) =>
+            createCustomer(identifier, options)
+        );
+        console.log('Function fixture teardown');
     }
 });
 

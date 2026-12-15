@@ -187,3 +187,104 @@ Why better than ForEach?
 4.Tree shaking - Playwright only runs fixture setup code for fixtures that are actually requested by the test
 5.Worker scope - You can amortize expensive setup ( like DB connections) across multiple tests in a worker. beforeEach always runs per-test
 6.TYPING - fixtures are strongly typed. The test function's destructured parameters get full Typescript inference 
+
+5.What is the difference between providing a value Vs providing a function in a fixture? When would you use each?
+
+Value fixture: provide a ready-to-use value
+
+Value Fixture : The setup happens at fixture creation time (before test body)
+newCustomerWithPin: async({}, use)=>{
+    const customer = await createCustomer('9DigitRandomcRNWithPinViaIAM);
+    await use({crn: customer.crn, password: customer.password});
+    //customer is available in test immediately, API call happens during setup
+
+}
+
+The test receives the result directly:
+
+test('logs in', async ({ newCustomerWithPin }) => {
+  await login(
+    newCustomerWithPin.crn,
+    newCustomerWithPin.password
+  );
+});
+
+When to use it
+
+Use a value fixture when:
+
+The setup is common to the test.
+The test needs the same customer/data before the test body begins.
+The test only needs to consume the created value.
+
+Example:
+test('opens customer profile', async ({ newCustomerWithPin }) => {
+  await openProfile(newCustomerWithPin.crn);
+});
+
+//One customer is created before the test body executes.
+
+
+Function fixture: provide a reusable factory
+A function fixture exposes a function rather than its result:
+
+
+
+Function Fixture: the test calls the function when it needs the value
+customerSetup: async({},use)=>{
+    await use((identifier, options)=> createCustomer(identifier,options))
+    //No API call yet. Test decides When and What to create.
+}
+
+The test decides:
+
+Which customer to create
+When to create it
+How many customers to create
+
+test('creates multiple customers', async ({ customerSetup }) => {
+  const primary = await customerSetup('primary', { withPin: true });
+  const secondary = await customerSetup('secondary', { withPin: false });
+
+  await verifyCustomers(primary, secondary);
+});
+
+The API calls happen when customerSetup(...) is called.
+
+When to use it
+Use a function fixture when:
+
+The test must create data conditionally.
+It needs different configurations or identifiers.
+It needs multiple records.
+Data should be created later in the test.
+It should act like a reusable setup helper.
+Example:
+
+test('updates only a premium customer', async ({ customerSetup }) => {
+  const customer = await customerSetup('premium', {
+    accountType: 'premium',
+  });
+
+  await updateCustomer(customer);
+});
+
+Key difference
+Value fixture	Function fixture
+Provides data	Provides a function
+Setup occurs when the fixture is used	Creation occurs when the test calls the function
+Test receives the value directly	Test receives a factory
+Usually creates one value	Can create multiple values
+
+Value fixture:
+test('example', async ({ newCustomerWithPin }) => {
+  // newCustomerWithPin is already available
+});
+
+Function fixture:
+test('example', async ({ customerSetup }) => {
+  // Nothing has been created yet
+  const customer = await customerSetup('123456789', { withPin: true });
+});
+
+One important correction: a fixture is not necessarily executed before every test. It executes only when Playwright needs it, and a fixture used by the test is initialized before that test body begins.
